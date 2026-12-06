@@ -7,7 +7,6 @@
 
 namespace {
 
-// "Kochkov et al. · 2023" from the cached authors and date.
 // Where a non-arXiv paper lives: a site's host, or a downloaded PDF's folder.
 QString where(const QString &url) {
     const QUrl u(url);
@@ -20,6 +19,7 @@ QString where(const QString &url) {
     return QObject::tr("PDF in %1").arg(dir);
 }
 
+// "Kochkov et al. · 2023" from the cached authors and date.
 QString byline(const PaperInfo &info) {
     QStringList parts;
     auto last = [](const QString &name) { return name.section(' ', -1); };
@@ -48,6 +48,7 @@ Backend::Backend(const QString &path, const QString &cacheDirectory, QObject *pa
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_metadata, &MetadataStore::fetched, this, &Backend::onFetched);
+    connect(&m_downloader, &Downloader::saved, this, &Backend::onSaved);
     reload();
 }
 
@@ -129,6 +130,14 @@ void Backend::rebuild(const PaperList &list) {
     }
     if (!missing.isEmpty())
         m_metadata.fetch(missing);
+    // Queued papers are saved for offline reading once they have a title (the
+    // file is named after it). A failed save is retried when the app restarts.
+    if (qEnvironmentVariableIsEmpty("READLIST_NO_DOWNLOAD"))
+        for (const Paper &p : list.queue)
+            if (p.pdf.isEmpty() && !p.needsTitle() && !Library::source(p).isEmpty() && !m_downloading.contains(p.key())) {
+                m_downloading.insert(p.key());
+                m_downloader.download(p);
+            }
     emit listChanged();
 }
 
@@ -148,24 +157,37 @@ void Backend::onFetched(const PaperInfo &info) {
     }
     const auto paper = m_papers.constFind(info.key);
     if (paper != m_papers.constEnd() && paper->needsTitle()) {
-        const QString key = info.key, title = info.title;
-        // Not undoable on its own: it completes the add that started it.
-        mutate([key, title](PaperList &l) {
-            int i = l.indexOf(key, false);
-            if (i >= 0 && l.queue[i].title.isEmpty())
-                l.queue[i].title = title;
-            i = l.indexOf(key, true);
-            if (i >= 0 && l.done[i].title.isEmpty())
-                l.done[i].title = title;
-            return QString();
-        });
-        if (m_undo.size() > 0)
-            m_undo.removeLast();
-        emit historyChanged();
+        const QString title = info.title;
+        complete([title](Paper &p) { if (p.title.isEmpty()) p.title = title; }, info.key);
         setStatus(tr("Added “%1”").arg(info.title));
     } else {
         reload();
     }
+    ++m_infoRevision;
+    emit infoChanged();
+}
+
+void Backend::complete(const std::function<void(Paper &)> &edit, const QString &key) {
+    const bool saved = mutate([&](PaperList &l) {
+        for (bool inDone : {false, true}) {
+            const int i = l.indexOf(key, inDone);
+            if (i >= 0)
+                edit((inDone ? l.done : l.queue)[i]);
+        }
+        return QString();
+    });
+    if (saved && !m_undo.isEmpty()) {
+        m_undo.removeLast();
+        emit historyChanged();
+    }
+}
+
+void Backend::onSaved(const QString &key, const QString &fileName, const QString &error) {
+    // A failed save stays in m_downloading, so it is not retried until the app restarts.
+    if (!error.isEmpty())
+        return;
+    m_downloading.remove(key);
+    complete([fileName](Paper &p) { p.pdf = fileName; }, key);
     ++m_infoRevision;
     emit infoChanged();
 }
@@ -277,9 +299,17 @@ QVariantMap Backend::info(const QString &key) {
     QVariantMap out{{"key", key}, {"url", paper.url}, {"title", paper.title.isEmpty() ? info.title : paper.title},
                     {"authors", info.authors.join(QStringLiteral(", "))}, {"published", info.published},
                     {"abstract", info.abstract}, {"arxivId", paper.arxivId()}, {"where", where(paper.url)},
+                    {"saved", !Library::localFile(paper).isEmpty()},
                     {"loading", false}, {"error", QString()}};
     if (out["title"].toString().isEmpty())
         out["title"] = paper.url;
+    // A PDF saved from a plain link has no page to read an abstract from.
+    const QString local = Library::localFile(paper);
+    if (info.abstract.isEmpty() && !local.isEmpty()) {
+        if (!m_pdfAbstracts.contains(local))
+            m_pdfAbstracts.insert(local, pdfAbstract(local));
+        out["abstract"] = m_pdfAbstracts.value(local);
+    }
     if (info.isValid())
         return out;
     if (m_failed.contains(key)) {
@@ -306,7 +336,7 @@ bool Backend::openPaper(const QString &key) {
     const auto paper = m_papers.constFind(key);
     if (paper == m_papers.constEnd())
         return false;
-    if (!launcher(paper->openUrl())) {
+    if (!launcher(Library::openUrl(*paper))) {
         setStatus(tr("No browser launcher found (omarchy-launch-browser or xdg-open)"), true);
         return false;
     }

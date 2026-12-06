@@ -8,6 +8,10 @@
 // What the app knows about a paper beyond its list line: authors, date, and
 // the abstract. Fetched once from arXiv (or the page's meta tags for other
 // links) and cached on disk, so the abstract view opens instantly offline.
+// The paragraph under a PDF's "Abstract" heading, read with pdftotext
+// (poppler); empty when there is no such heading or no pdftotext.
+QString pdfAbstract(const QString &path);
+
 struct PaperInfo {
     QString key;   // Paper::key(): arXiv id or url
     QString url;

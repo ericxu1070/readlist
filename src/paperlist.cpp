@@ -65,6 +65,8 @@ QString itemLine(const Paper &p, bool done) {
         suffix << QStringLiteral("added ") + p.added.toString(Qt::ISODate);
     if (done && p.read.isValid())
         suffix << QStringLiteral("read ") + p.read.toString(Qt::ISODate);
+    if (!p.pdf.isEmpty())
+        suffix << QStringLiteral("[[%1|PDF]]").arg(p.pdf);
     suffix += p.extra;
     if (!suffix.isEmpty())
         line += QStringLiteral(" · ") + suffix.join(QStringLiteral(" · "));
@@ -106,6 +108,8 @@ bool parseItem(const QString &line, Paper &paper, bool &ticked) {
             paper.added = QDate::fromString(token.mid(6).trimmed(), Qt::ISODate);
         else if (token.startsWith(QStringLiteral("read ")))
             paper.read = QDate::fromString(token.mid(5).trimmed(), Qt::ISODate);
+        else if (token.startsWith(QStringLiteral("[[")) && token.endsWith(QStringLiteral("|PDF]]")))
+            paper.pdf = token.mid(2, token.size() - 8);
         else if (!token.isEmpty())
             paper.extra << token;
     }
@@ -271,6 +275,8 @@ bool PaperList::normalize(const QDate &today) {
                 kept.title = p.title;
             if (!kept.added.isValid())
                 kept.added = p.added;
+            if (kept.pdf.isEmpty())
+                kept.pdf = p.pdf;
             section->removeAt(i);
             changed = true;
         }

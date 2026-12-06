@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <functional>
 
+#include "library.h"
 #include "metadata.h"
 #include "paperlist.h"
 
@@ -65,10 +66,17 @@ private:
     void setStatus(const QString &text, bool error = false);
     void rebuild(const PaperList &list);
     void onFetched(const PaperInfo &info);
+    void onSaved(const QString &key, const QString &fileName, const QString &error);
+    // Saves an edit that completes an earlier one (a fetched title, a saved
+    // PDF), so it takes no undo step of its own.
+    void complete(const std::function<void(Paper &)> &edit, const QString &key);
     QVariantMap row(const Paper &p) const;
 
     QString m_path;
     MetadataStore m_metadata;
+    Downloader m_downloader;
+    QSet<QString> m_downloading;
+    QHash<QString, QString> m_pdfAbstracts; // saved PDF path -> its abstract
     QFileSystemWatcher m_watcher;
     QTimer m_debounce, m_statusClear;
     QVariantList m_queue, m_done;

@@ -48,12 +48,24 @@ recognise are kept as written. Ticking a box under Queue in Obsidian files the
 paper under Read. Titles, authors, and abstracts are cached in
 `~/.cache/readlist/`.
 
+## Offline PDFs
+
+Adding a paper also saves its PDF (arXiv papers, local files, links ending in
+.pdf) to the folder on the second line of `~/.config/readlist/path` (or
+`$READLIST_PAPERS`, else `~/.local/share/readlist/papers`), and its line gains
+`[[file.pdf|PDF]]`. Enter opens the saved copy in your PDF app. Put the folder
+inside a synced Obsidian vault and the link opens on your phone too.
+`readlist download` saves any not saved yet; for a local PDF with no arXiv
+entry the abstract is read from the file with `pdftotext` (poppler).
+
 ## CLI
 
 ```sh
 readlist add 2204.07137 https://arxiv.org/abs/2311.07222 [--bottom] [--json]
 readlist add <link> --title "Title"     # skip the fetch (PDFs, login walls)
 readlist add ~/Papers/paper.pdf         # a downloaded PDF; opens in the PDF app
+readlist add <link> --pdf <file>        # keep a PDF you already have
+readlist download [<paper>...]          # save PDFs not saved yet
 readlist list [--read|--all] [--json]
 readlist show <paper> [--json]
 readlist read|unread|remove <paper>...

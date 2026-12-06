@@ -5,6 +5,7 @@ pkgdesc='Keyboard-first popup for an arXiv reading list kept as a Markdown note'
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland')
+optdepends=('poppler: abstracts of local PDFs without an arXiv entry')
 makedepends=('gcc' 'make')
 options=(!debug)
 source=()

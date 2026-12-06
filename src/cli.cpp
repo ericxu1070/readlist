@@ -1,10 +1,12 @@
 #include "cli.h"
 
+#include "library.h"
 #include "metadata.h"
 #include "paperlist.h"
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -31,19 +33,26 @@ Usage:
                                    fetches each title from arXiv (or the page)
   readlist add <link> --title "<title>"
                                    names it yourself, skipping the fetch
+                                   add saves each PDF for offline reading;
+                                   --pdf <file> keeps that file instead,
+                                   --no-pdf skips it
+  readlist download [<paper>...] [--pdf <file>]
+                                   save PDFs not saved yet (default: all)
   readlist show <paper> [--json]   title, authors, date, abstract
   readlist read <paper>...         mark read
   readlist unread <paper>...       back to the top of the queue
   readlist move <paper> up|down|top|bottom|<position>
   readlist remove <paper>...
-  readlist open <paper>            open the PDF in the browser
+  readlist open <paper>            open the saved PDF, else the link
   readlist path                    print the list's file
   readlist skill install [--dir <skills dir>]
                                    install the agent skill (default ~/.claude/skills)
 
 <paper> is an arXiv id (2204.07137), an arXiv or web link, or a queue
 position (1 is the top). The list is a Markdown note, set by the first line
-of ~/.config/readlist/path (or $READLIST_FILE). Errors go to stderr with exit status 1.
+of ~/.config/readlist/path (or $READLIST_FILE); saved PDFs go to the folder on
+its second line (or $READLIST_PAPERS, else ~/.local/share/readlist/papers).
+Errors go to stderr with exit status 1.
 )";
 
 // Resolves a <paper> argument to the paper's key in the list.
@@ -81,6 +90,9 @@ QJsonObject toJson(const Paper &p, int position, const PaperInfo &info) {
         o["authors"] = QJsonArray::fromStringList(info.authors);
     if (!info.published.isEmpty())
         o["published"] = info.published;
+    const QString local = Library::localFile(p);
+    if (!local.isEmpty())
+        o["local_pdf"] = local;
     return o;
 }
 
@@ -101,6 +113,39 @@ int edit(const QString &path, const std::function<QString(PaperList &)> &apply) 
         return fail(error);
     error = ListFile::save(path, list);
     return error.isEmpty() ? 0 : fail(error);
+}
+
+// Saves each paper's PDF (or the given file) and records it in the list.
+// Returns how many could not be saved; a web page without a PDF is skipped.
+int savePdfs(const QString &path, const QList<Paper> &papers, const QString &givenPdf) {
+    QList<QPair<Paper, QString>> jobs;
+    for (const Paper &p : papers)
+        if (!givenPdf.isEmpty() || !Library::source(p).isEmpty())
+            jobs << qMakePair(p, givenPdf);
+    if (jobs.isEmpty())
+        return 0;
+    Downloader downloader;
+    int failures = 0;
+    // Each link is written as its PDF lands, so a long run cut short keeps
+    // what it saved.
+    QObject::connect(&downloader, &Downloader::saved, [&](const QString &key, const QString &name, const QString &error) {
+        if (!error.isEmpty()) {
+            ++failures;
+            err() << "readlist: " << key << ": PDF not saved: " << error << Qt::endl;
+            return;
+        }
+        edit(path, [&](PaperList &l) {
+            for (bool inDone : {false, true}) {
+                const int i = l.indexOf(key, inDone);
+                if (i >= 0)
+                    (inDone ? l.done : l.queue)[i].pdf = name;
+            }
+            return QString();
+        });
+        err() << "saved PDF: " << name << Qt::endl;
+    });
+    downloader.downloadBlocking(jobs, 120000);
+    return failures;
 }
 
 QString skillText() {
@@ -162,6 +207,17 @@ int Cli::run(const QStringList &argv) {
         return 0;
     }
 
+    // --pdf <file> keeps a file you already have as the paper's saved PDF.
+    QString givenPdf;
+    const int pdfAt = args.indexOf("--pdf");
+    if (pdfAt >= 0) {
+        if (pdfAt + 1 >= args.size() || !QFileInfo(args[pdfAt + 1]).isFile())
+            return fail("--pdf needs an existing file");
+        givenPdf = QFileInfo(args[pdfAt + 1]).absoluteFilePath();
+        args.remove(pdfAt, 2);
+    }
+    const bool noPdf = args.removeAll("--no-pdf") > 0;
+
     if (command == "add") {
         const bool bottom = args.removeAll("--bottom") > 0;
         // --title names the paper yourself, for a link whose page has no
@@ -178,6 +234,8 @@ int Cli::run(const QStringList &argv) {
         }
         if (args.isEmpty())
             return fail("add needs at least one arXiv link, id, or web address");
+        if (!givenPdf.isEmpty() && args.size() != 1)
+            return fail("--pdf goes with exactly one paper");
         QStringList urls;
         for (const QString &a : args) {
             const QString url = PaperList::canonicalUrl(a);
@@ -253,6 +311,12 @@ int Cli::run(const QStringList &argv) {
         if (json)
             printJson(rows);
         out().flush();
+        QList<Paper> added;
+        for (const auto &[paper, problem] : outcomes)
+            if (problem.isEmpty())
+                added << paper;
+        if (!noPdf)
+            savePdfs(path, added, givenPdf);
         return failures ? 1 : 0;
     }
 
@@ -260,6 +324,27 @@ int Cli::run(const QStringList &argv) {
     QString error = ListFile::load(path, list);
     if (!error.isEmpty())
         return fail(error);
+
+    if (command == "download") {
+        if (!givenPdf.isEmpty() && args.size() != 1)
+            return fail("--pdf goes with exactly one paper");
+        QList<Paper> papers;
+        if (args.isEmpty()) {
+            for (const QList<Paper> *section : {&list.queue, &list.done})
+                for (const Paper &p : *section)
+                    if (Library::localFile(p).isEmpty() && !p.title.isEmpty())
+                        papers << p;
+        } else {
+            for (const QString &a : args) {
+                const QString key = resolve(list, a, error);
+                if (key.isEmpty())
+                    return fail(error);
+                const int i = list.indexOf(key, false);
+                papers << (i >= 0 ? list.queue[i] : list.done[list.indexOf(key, true)]);
+            }
+        }
+        return savePdfs(path, papers, givenPdf) ? 1 : 0;
+    }
 
     if (command == "show" || command == "open") {
         if (args.size() != 1)
@@ -270,7 +355,7 @@ int Cli::run(const QStringList &argv) {
         const bool done = list.indexOf(key, false) < 0;
         const Paper paper = done ? list.done[list.indexOf(key, true)] : list.queue[list.indexOf(key, false)];
         if (command == "open") {
-            if (!Browser::open(paper.openUrl()))
+            if (!Browser::open(Library::openUrl(paper)))
                 return fail("no browser launcher found (omarchy-launch-browser or xdg-open)");
             return 0;
         }
@@ -280,6 +365,8 @@ int Cli::run(const QStringList &argv) {
             if (!info.isValid())
                 return fail(QStringLiteral("could not fetch details for %1: %2").arg(key, info.error));
         }
+        if (info.abstract.isEmpty() && !Library::localFile(paper).isEmpty())
+            info.abstract = pdfAbstract(Library::localFile(paper));
         if (json) {
             QJsonObject o = toJson(paper, done ? 0 : list.indexOf(key, false) + 1, info);
             o["abstract"] = info.abstract;

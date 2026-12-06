@@ -21,7 +21,14 @@ readlist read <paper>          readlist unread <paper>
 readlist move <paper> top|bottom|up|down|<position>
 readlist remove <paper>
 readlist path                                              # the note's location
+readlist download [<paper>...]                             # save PDFs not saved yet
+readlist add <link> --pdf <file>                           # keep a PDF the user already has
 ```
+
+`add` also saves each paper's PDF for offline reading (arXiv papers, local
+files, and links ending in .pdf; web pages stay links). A saved paper's line in
+the note ends in `[[file.pdf|PDF]]`, and the file sits in the papers folder
+(second line of `~/.config/readlist/path`). Pass `--no-pdf` to skip saving.
 
 `<paper>` is an arXiv id, a link, or a queue position (1 is the top). Commands
 exit 0 on success and 1 with the reason on stderr (for example "already in the

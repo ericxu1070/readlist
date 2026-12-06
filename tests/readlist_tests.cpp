@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "library.h"
 #include "metadata.h"
 #include "paperlist.h"
 #include "theme.h"
@@ -65,6 +66,49 @@ class ReadlistTests : public QObject {
     Q_OBJECT
 
 private slots:
+    // The backend would otherwise start saving real PDFs from arXiv.
+    void initTestCase() { qputenv("READLIST_NO_DOWNLOAD", "1"); }
+
+    void keepsSavedPdfs() {
+        const PaperList list = PaperList::parse(
+            "## Queue\n\n- [ ] [A paper](https://arxiv.org/abs/2204.07137) · added 2026-11-08 · [[A paper (2204.07137).pdf|PDF]] · note\n");
+        QCOMPARE(list.queue.size(), 1);
+        QCOMPARE(list.queue[0].pdf, QString("A paper (2204.07137).pdf"));
+        QCOMPARE(list.queue[0].extra, QStringList{"note"});
+        QVERIFY(list.serialize().contains("· added 2026-11-08 · [[A paper (2204.07137).pdf|PDF]] · note\n"));
+
+        QCOMPARE(Library::fileName(paper("2204.07137", "Why [x]: a/b · c?")), QString("Why x a b c (2204.07137).pdf"));
+        QCOMPARE(Library::fileName(paper("hep-th/9901001", "")), QString("hep-th_9901001.pdf"));
+
+        QTemporaryDir dir;
+        Paper p = paper("2204.07137", "A paper");
+        QCOMPARE(Library::openUrl(p, dir.path()), QString("https://arxiv.org/pdf/2204.07137"));
+        p.pdf = "A paper (2204.07137).pdf";
+        QCOMPARE(Library::openUrl(p, dir.path()), QString("https://arxiv.org/pdf/2204.07137")); // not on this device
+        write(dir.filePath(p.pdf), "%PDF-1.4");
+        QCOMPARE(Library::openUrl(p, dir.path()), QUrl::fromLocalFile(dir.filePath(p.pdf)).toString(QUrl::FullyEncoded));
+
+        Paper page;
+        page.url = "https://missing.csail.mit.edu/";
+        QVERIFY(Library::source(page).isEmpty());
+        page.url = "https://example.com/paper.PDF";
+        QCOMPARE(Library::source(page), page.url);
+    }
+
+    void downloaderKeepsAGivenFile() {
+        QTemporaryDir dir;
+        const QString pdf = dir.filePath("in.pdf"), html = dir.filePath("in.html");
+        write(pdf, "%PDF-1.7 body");
+        write(html, "<html></html>");
+        Downloader downloader(dir.filePath("papers"));
+        const Paper a = paper("2204.07137", "First"), b = paper("2311.07222", "Second");
+        const auto results = downloader.downloadBlocking({{a, pdf}, {b, html}}, 5000);
+        QCOMPARE(results.value(a.key()), QString());
+        QCOMPARE(read(dir.filePath("papers/First (2204.07137).pdf")), QString("%PDF-1.7 body"));
+        QCOMPARE(results.value(b.key()), QString("the link did not return a PDF"));
+        QVERIFY(!QFile::exists(dir.filePath("papers/Second (2311.07222).pdf")));
+    }
+
     void canonicalisesArxivForms() {
         const QString abs = "https://arxiv.org/abs/2204.07137";
         QCOMPARE(PaperList::canonicalUrl("2204.07137"), abs);

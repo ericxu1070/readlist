@@ -11,6 +11,7 @@ struct Paper {
     QString url;
     QDate added;
     QDate read;
+    QString pdf;       // The saved PDF's file name in the library, written "[[name|PDF]]".
     QStringList extra; // Any other " · " suffixes, kept as written.
     bool ticked = false; // Ticked under Queue in Obsidian; normalize() files it as read.
 

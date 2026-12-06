@@ -5,5 +5,5 @@ TEMPLATE = app
 
 INCLUDEPATH += ../src
 
-HEADERS += ../src/backend.h ../src/metadata.h ../src/paperlist.h ../src/theme.h ../src/translator.h
-SOURCES += readlist_tests.cpp ../src/backend.cpp ../src/metadata.cpp ../src/paperlist.cpp ../src/theme.cpp ../src/translator.cpp
+HEADERS += ../src/library.h ../src/backend.h ../src/metadata.h ../src/paperlist.h ../src/theme.h ../src/translator.h
+SOURCES += readlist_tests.cpp ../src/library.cpp ../src/backend.cpp ../src/metadata.cpp ../src/paperlist.cpp ../src/theme.cpp ../src/translator.cpp

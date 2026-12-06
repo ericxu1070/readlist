@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -65,6 +66,34 @@ QString metaContent(const QString &html, const QString &name) {
 }
 
 } // namespace
+
+QString pdfAbstract(const QString &path) {
+    QProcess pdftotext;
+    pdftotext.start(QStringLiteral("pdftotext"), {"-l", "2", "-enc", "UTF-8", path, "-"});
+    if (!pdftotext.waitForFinished(5000) || pdftotext.exitCode() != 0)
+        return {};
+    static const QRegularExpression heading(R"(^\s*(?:A\s?B\s?S\s?T\s?R\s?A\s?C\s?T|Abstract\b)\s*[.:—-]?\s*(.*)$)",
+                                            QRegularExpression::CaseInsensitiveOption);
+    QStringList paragraph;
+    bool inside = false;
+    for (const QString &line : QString::fromUtf8(pdftotext.readAllStandardOutput()).split('\n')) {
+        if (!inside) {
+            const auto m = heading.match(line);
+            if (!m.hasMatch())
+                continue;
+            inside = true;
+            if (!m.captured(1).trimmed().isEmpty())
+                paragraph << m.captured(1).trimmed();
+        } else if (line.trimmed().isEmpty()) {
+            if (!paragraph.isEmpty())
+                break;
+        } else {
+            paragraph << line.trimmed();
+        }
+    }
+    const QString text = paragraph.join(' ');
+    return text.size() >= 200 ? collapse(text) : QString();
+}
 
 MetadataStore::MetadataStore(const QString &directory, QObject *parent)
     : QObject(parent),
@@ -243,6 +272,7 @@ void MetadataStore::fetchPage(const QString &url) {
         const QFileInfo file(link.toLocalFile());
         if (file.isFile()) {
             info.title = file.completeBaseName();
+            info.abstract = pdfAbstract(file.filePath());
             store(info);
         } else {
             info.error = QStringLiteral("no such file: %1").arg(file.filePath());
