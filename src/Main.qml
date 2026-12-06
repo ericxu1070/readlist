@@ -551,7 +551,7 @@ ApplicationWindow {
                             role: "footnote"
                             text: [qsTr("%1 of %2").arg(list.currentIndex + 1).arg(win.papers.length),
                                    win.info.published || "",
-                                   win.info.arxivId ? "arXiv " + win.info.arxivId : (win.info.url || "")]
+                                   win.info.arxivId ? "arXiv " + win.info.arxivId : (win.info.where || "")]
                                   .filter(s => s !== "").join("  ·  ")
                             wrapMode: Text.Wrap
                             elide: Text.ElideNone

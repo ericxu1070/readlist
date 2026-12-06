@@ -8,6 +8,18 @@
 namespace {
 
 // "Kochkov et al. · 2023" from the cached authors and date.
+// Where a non-arXiv paper lives: a site's host, or a downloaded PDF's folder.
+QString where(const QString &url) {
+    const QUrl u(url);
+    if (!u.isLocalFile())
+        return u.host();
+    QString dir = QFileInfo(u.toLocalFile()).path();
+    const QString home = QDir::homePath();
+    if (dir == home || dir.startsWith(home + '/'))
+        dir = '~' + dir.mid(home.size());
+    return QObject::tr("PDF in %1").arg(dir);
+}
+
 QString byline(const PaperInfo &info) {
     QStringList parts;
     auto last = [](const QString &name) { return name.section(' ', -1); };
@@ -88,7 +100,7 @@ QVariantMap Backend::row(const Paper &p) const {
     if (!id.isEmpty())
         sub = sub.isEmpty() ? id : sub + QStringLiteral(" · ") + id;
     else
-        sub = sub.isEmpty() ? QUrl(p.url).host() : sub + QStringLiteral(" · ") + QUrl(p.url).host();
+        sub = sub.isEmpty() ? where(p.url) : sub + QStringLiteral(" · ") + where(p.url);
     return {{"key", p.key()}, {"title", title}, {"subtitle", sub}, {"url", p.url},
             {"pending", p.title.isEmpty()}, {"read", p.read.isValid() ? p.read.toString(Qt::ISODate) : QString()}};
 }
@@ -264,7 +276,7 @@ QVariantMap Backend::info(const QString &key) {
     const PaperInfo info = m_metadata.cached(key);
     QVariantMap out{{"key", key}, {"url", paper.url}, {"title", paper.title.isEmpty() ? info.title : paper.title},
                     {"authors", info.authors.join(QStringLiteral(", "))}, {"published", info.published},
-                    {"abstract", info.abstract}, {"arxivId", paper.arxivId()},
+                    {"abstract", info.abstract}, {"arxivId", paper.arxivId()}, {"where", where(paper.url)},
                     {"loading", false}, {"error", QString()}};
     if (out["title"].toString().isEmpty())
         out["title"] = paper.url;
