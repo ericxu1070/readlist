@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QUrl>
 
 namespace {
 
@@ -135,6 +136,20 @@ QString PaperList::canonicalUrl(const QString &input) {
         const auto m = re->match(s);
         if (m.hasMatch())
             return QStringLiteral("https://arxiv.org/abs/") + m.captured(1);
+    }
+    // A downloaded PDF: a local path or file:// link, stored percent-encoded so
+    // the Markdown link has no spaces or parentheses.
+    const bool fileUrl = s.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive);
+    if (fileUrl || s.startsWith('/') || s.startsWith(QStringLiteral("~/"))) {
+        QString local = fileUrl ? QUrl(s).toLocalFile() : s;
+        if (local.startsWith('~'))
+            local = QDir::homePath() + local.mid(1);
+        if (local.isEmpty() || !QDir::isAbsolutePath(local))
+            return {};
+        return QUrl::fromLocalFile(QDir::cleanPath(local))
+            .toString(QUrl::FullyEncoded)
+            .replace('(', QStringLiteral("%28"))
+            .replace(')', QStringLiteral("%29"));
     }
     if (s.startsWith(QStringLiteral("arxiv.org/"), Qt::CaseInsensitive)
         || s.startsWith(QStringLiteral("www.arxiv.org/"), Qt::CaseInsensitive))
@@ -436,7 +451,10 @@ bool Browser::open(const QString &url) {
     if (!qEnvironmentVariableIsEmpty("OMARCHY_PATH"))
         dirs << qEnvironmentVariable("OMARCHY_PATH") + "/bin";
     dirs << QDir::homePath() + "/.local/share/omarchy/bin" << "/usr/share/omarchy/bin";
-    QString program = QStandardPaths::findExecutable("omarchy-launch-browser", dirs);
+    // A downloaded PDF opens in the default PDF app (Document Viewer), not the browser.
+    QString program = url.startsWith(QStringLiteral("file:"))
+        ? QString()
+        : QStandardPaths::findExecutable("omarchy-launch-browser", dirs);
     if (program.isEmpty())
         program = QStandardPaths::findExecutable("xdg-open");
     return !program.isEmpty() && QProcess::startDetached(program, {url});

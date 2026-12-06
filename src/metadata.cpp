@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -234,6 +235,21 @@ void MetadataStore::fetchArxiv(const QStringList &ids) {
 }
 
 void MetadataStore::fetchPage(const QString &url) {
+    const QUrl link(url);
+    if (link.isLocalFile()) {
+        // A downloaded PDF has no page to read: title it by its file name.
+        PaperInfo info;
+        info.key = info.url = url;
+        const QFileInfo file(link.toLocalFile());
+        if (file.isFile()) {
+            info.title = file.completeBaseName();
+            store(info);
+        } else {
+            info.error = QStringLiteral("no such file: %1").arg(file.filePath());
+        }
+        emit fetched(info);
+        return;
+    }
     QNetworkReply *reply = m_network.get(request(QUrl(url)));
     connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
         reply->deleteLater();

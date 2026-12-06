@@ -77,6 +77,14 @@ private slots:
         QVERIFY(PaperList::canonicalUrl("not a link").isEmpty());
         QVERIFY(PaperList::canonicalUrl("1234").isEmpty());
         QCOMPARE(paper("2204.07137", "x").openUrl(), QString("https://arxiv.org/pdf/2204.07137"));
+        const QString pdf("file:///home/me/papers/A%20paper%20%28Nature%202026%29.pdf");
+        QCOMPARE(PaperList::canonicalUrl("/home/me/papers/A paper (Nature 2026).pdf"), pdf);
+        QCOMPARE(PaperList::canonicalUrl("file:///home/me/papers/A paper (Nature 2026).pdf"), pdf);
+        QCOMPARE(PaperList::canonicalUrl(pdf), pdf);
+        QCOMPARE(PaperList::canonicalUrl("~/x.pdf"), QUrl::fromLocalFile(QDir::homePath() + "/x.pdf").toString());
+        Paper local;
+        local.url = pdf;
+        QCOMPARE(local.openUrl(), pdf);
     }
 
     void parsesAndKeepsHandEdits() {

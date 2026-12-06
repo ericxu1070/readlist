@@ -3,7 +3,7 @@
 ![readlist](docs/screenshot.png)
 
 A popup for your paper reading list. Open it, pick a paper, press Enter, and
-the PDF opens in the browser. The list is a plain Markdown note (so it can
+the PDF opens in the browser (a downloaded PDF opens in your PDF app). The list is a plain Markdown note (so it can
 live in an Obsidian vault and sync), and a CLI lets agents add papers by
 arXiv link with the real title fetched for them.
 
@@ -53,6 +53,7 @@ paper under Read. Titles, authors, and abstracts are cached in
 ```sh
 readlist add 2204.07137 https://arxiv.org/abs/2311.07222 [--bottom] [--json]
 readlist add <link> --title "Title"     # skip the fetch (PDFs, login walls)
+readlist add ~/Papers/paper.pdf         # a downloaded PDF; opens in the PDF app
 readlist list [--read|--all] [--json]
 readlist show <paper> [--json]
 readlist read|unread|remove <paper>...
