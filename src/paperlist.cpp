@@ -116,7 +116,7 @@ bool parseItem(const QString &line, Paper &paper, bool &ticked) {
 
 QString PaperList::arxivIdFromUrl(const QString &url) {
     static const QRegularExpression re(
-        R"(^https?://(?:www\.|export\.)?arxiv\.org/(?:abs|pdf)/([^?#]+?)(?:v\d+)?(?:\.pdf)?/?(?:[?#].*)?$)",
+        R"(^https?://(?:www\.|export\.)?arxiv\.org/(?:abs|pdf|html)/([^?#]+?)(?:v\d+)?(?:\.pdf)?/?(?:[?#].*)?$)",
         QRegularExpression::CaseInsensitiveOption);
     const auto m = re.match(url);
     if (!m.hasMatch())

@@ -454,7 +454,6 @@ ApplicationWindow {
                                 Txt {
                                     Layout.fillWidth: true
                                     text: row.modelData.title
-                                    font.pixelSize: 15
                                     font.weight: row.selected ? Font.DemiBold : Font.Normal
                                 }
                                 Txt {
@@ -611,6 +610,9 @@ ApplicationWindow {
                 : win.abstractOpen
                 ? [[["Enter"], qsTr("open")], [["↑", "↓"], qsTr("next")],
                    [["PgUp", "PgDn"], qsTr("scroll")], [["Space", "Esc"], qsTr("back")]]
+                : win.papers.length === 0
+                ? (win.showDone ? [[["Tab"], qsTr("queue")]]
+                                : [[["A"], qsTr("add")], [["Tab"], qsTr("read")]])
                 : win.showDone
                   ? [[["Enter"], qsTr("open")], [["Space"], qsTr("abstract")],
                      [["U"], qsTr("unread")], [["S"], qsTr("search")], [["Tab"], qsTr("queue")]]

@@ -72,6 +72,7 @@ private slots:
         QCOMPARE(PaperList::canonicalUrl("https://arxiv.org/pdf/2204.07137v1.pdf"), abs);
         QCOMPARE(PaperList::canonicalUrl("http://www.arxiv.org/abs/2204.07137"), abs);
         QCOMPARE(PaperList::canonicalUrl("arxiv.org/abs/2204.07137"), abs);
+        QCOMPARE(PaperList::canonicalUrl("https://arxiv.org/html/2204.07137v1"), abs);
         QCOMPARE(PaperList::canonicalUrl("hep-th/9901001v2"), QString("https://arxiv.org/abs/hep-th/9901001"));
         QCOMPARE(PaperList::canonicalUrl("https://example.com/a"), QString("https://example.com/a"));
         QVERIFY(PaperList::canonicalUrl("not a link").isEmpty());
