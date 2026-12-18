@@ -15,15 +15,16 @@ arXiv link with the real title fetched for them.
 | Ctrl+Enter | Open the paper, stay open |
 | Space | Show or hide the abstract (Up/Down keep browsing) |
 | Up/Down, K/J | Select |
-| Shift+Up/Down | Move the paper one place |
-| Hold Shift+Up/Down | Move it to the top or bottom |
+| Shift+Up/Down | Move the paper one place (in Queue) |
+| Hold Shift+Up/Down | Move it to the top or bottom (in Queue) |
 | R | Mark read (in Read: back to the queue) |
 | A | Add a paper; prefilled from the clipboard |
 | S, / | Search titles and authors; Esc clears |
 | D, Delete | Remove |
 | Tab | Switch between Queue and Read |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
-| Esc, Q | Close |
+| Esc | Close the abstract if open, else the window |
+| Q | Close the window |
 | ? | Show the keys |
 
 ## The list file
@@ -65,12 +66,14 @@ readlist add 2204.07137 https://arxiv.org/abs/2311.07222 [--bottom] [--json]
 readlist add <link> --title "Title"     # skip the fetch (PDFs, login walls)
 readlist add ~/Papers/paper.pdf         # a downloaded PDF; opens in the PDF app
 readlist add <link> --pdf <file>        # keep a PDF you already have
+readlist add <link> --no-pdf            # skip saving the PDF
 readlist download [<paper>...]          # save PDFs not saved yet
 readlist list [--read|--all] [--json]
 readlist show <paper> [--json]
 readlist read|unread|remove <paper>...
 readlist move <paper> up|down|top|bottom|<position>
 readlist open <paper>
+readlist path                           # print the list's file
 readlist skill install [--dir ~/.claude/skills]
 ```
 
