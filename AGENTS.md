@@ -37,11 +37,11 @@ and unrecognised lines must round-trip unchanged.
 - `$READLIST_FILE`, `$READLIST_PAPERS`: override those two.
 - Default list `~/.local/share/readlist/Reading List.md`; papers in `~/.local/share/readlist/papers`.
 - Metadata cache `~/.cache/readlist/`.
-- `READLIST_NO_DOWNLOAD`: set to skip PDF downloads (see `src/backend.cpp`).
+- `READLIST_NO_DOWNLOAD`: set to skip the app's automatic PDF downloads only (`src/backend.cpp`; tests set it). `readlist add --no-pdf` skips the CLI download.
 
 ## Do not
 
-- Do not run the CLI or app against a real list: set `READLIST_FILE` and `READLIST_PAPERS` to temp paths first.
+- Do not run the CLI or app against a real list: set `READLIST_FILE` and `READLIST_PAPERS` to temp paths first, and pass `--no-pdf` to `readlist add` to avoid downloads.
 - Do not change the list format without a round-trip test in `tests/`.
 - Keep README.md key table and CLI block in sync with `src/Main.qml` and the usage text in `src/cli.cpp`.
 - Do not commit `build/` or `pkgbuild/pkg`, `pkgbuild/src`.
