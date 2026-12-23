@@ -17,15 +17,25 @@ arXiv link with the real title fetched for them.
 | Up/Down, K/J | Select |
 | Shift+Up/Down | Move the paper one place (in Queue) |
 | Hold Shift+Up/Down | Move it to the top or bottom (in Queue) |
-| R | Mark read (in Read: back to the queue) |
+| R | Mark read (in Read, or a paper done today: back to the queue) |
 | A | Add a paper; prefilled from the clipboard |
 | S, / | Search titles and authors; Esc clears |
 | D, Delete | Remove |
-| Tab | Switch between Queue and Read |
+| Tab, Shift+Tab | Next or previous list (Today, Queue, Read) |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Esc | Close the abstract if open, else the window |
 | Q | Close the window |
 | ? | Show the keys |
+
+## A goal: Today
+
+`readlist goal 2027-01-04` sets a date to finish the queue by. The window then
+opens on a Today tab: the next papers in queue order, as many as the queue
+spread evenly over the days left (papers read today count toward today, and
+anything missed rolls into tomorrow's share). Above them are three bars: the
+time left before midnight, today's papers done, and all papers done since the
+goal was set. `readlist goal` prints today's share; `readlist goal off`
+clears it. The goal lives in `~/.config/readlist/goal` (or `$READLIST_GOAL`).
 
 ## The list file
 
@@ -73,6 +83,7 @@ readlist show <paper> [--json]
 readlist read|unread|remove <paper>...
 readlist move <paper> up|down|top|bottom|<position>
 readlist open <paper>
+readlist goal [<YYYY-MM-DD>|off]        # finish by a date; prints today's share
 readlist path                           # print the list's file
 readlist skill install [--dir ~/.claude/skills]
 ```

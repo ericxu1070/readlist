@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QTime>
 
 namespace {
 
@@ -45,6 +46,9 @@ Backend::Backend(const QString &path, const QString &cacheDirectory, QObject *pa
     m_statusClear.setSingleShot(true);
     m_statusClear.setInterval(5000);
     connect(&m_statusClear, &QTimer::timeout, this, [this] { setStatus({}); });
+    // A new day brings a new share of the goal.
+    m_midnight.setSingleShot(true);
+    connect(&m_midnight, &QTimer::timeout, this, &Backend::reload);
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_metadata, &MetadataStore::fetched, this, &Backend::onFetched);
@@ -72,6 +76,10 @@ void Backend::reload() {
     const QString dir = QFileInfo(m_path).absolutePath();
     if (QFileInfo::exists(dir))
         m_watcher.addPath(dir);
+    // A goal set or cleared from the CLI shows up at once.
+    const QString goalDir = QFileInfo(Goal::defaultPath()).absolutePath();
+    if (goalDir != dir && QFileInfo::exists(goalDir))
+        m_watcher.addPath(goalDir);
     if (QFileInfo::exists(m_path))
         m_watcher.addPath(m_path);
 
@@ -106,6 +114,31 @@ QVariantMap Backend::row(const Paper &p) const {
             {"pending", p.title.isEmpty()}, {"read", p.read.isValid() ? p.read.toString(Qt::ISODate) : QString()}};
 }
 
+void Backend::buildToday(const PaperList &list) {
+    m_today.clear();
+    m_plan.clear();
+    const Goal goal = Goal::load();
+    const QDate today = QDate::currentDate();
+    const DayPlan d = goal.plan(list, today);
+    m_plan = {{"active", goal.isValid()}, {"deadline", goal.deadline.toString(Qt::ISODate)},
+              {"daysLeft", d.daysLeft}, {"target", d.target}, {"readToday", d.readToday},
+              {"queuedToday", d.queuedToday}, {"doneSinceStart", d.doneSinceStart}, {"remaining", d.remaining}};
+    if (!goal.isValid())
+        return;
+    for (int i = 0; i < d.queuedToday; ++i) {
+        QVariantMap r = m_queue[i].toMap();
+        r["pos"] = i;
+        m_today << r;
+    }
+    for (int i = 0; i < list.done.size(); ++i)
+        if (list.done[i].read == today) {
+            QVariantMap r = m_done[i].toMap();
+            r["doneToday"] = true;
+            m_today << r;
+        }
+    m_midnight.start(int(QTime::currentTime().msecsTo(QTime(23, 59, 59, 999))) + 1001);
+}
+
 void Backend::rebuild(const PaperList &list) {
     m_queue.clear();
     m_done.clear();
@@ -119,6 +152,7 @@ void Backend::rebuild(const PaperList &list) {
         m_done << row(p);
         m_papers.insert(p.key(), p);
     }
+    buildToday(list);
     // Queued papers get their abstracts ahead of time, so browsing them is
     // instant; a failed fetch is not retried until the app restarts.
     for (const Paper &p : list.queue)

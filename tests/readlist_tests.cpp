@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "goal.h"
 #include "library.h"
 #include "metadata.h"
 #include "paperlist.h"
@@ -355,6 +356,77 @@ private slots:
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.language(), QString("en"));
         QVERIFY(translator.translate("Main", "Save").isNull());
+    }
+    void goalSpreadsTheQueueOverTheDaysLeft() {
+        PaperList list;
+        for (int i = 0; i < 10; ++i)
+            list.queue << paper(QStringLiteral("2000.%1").arg(i, 5, 10, QChar('0')), "Q");
+        const QDate today(2026, 12, 23);
+        for (const QDate &read : {today, today, today.addDays(-1), today.addDays(-5)}) {
+            Paper p = paper("1000.00001", "D");
+            p.read = read;
+            list.done << p;
+        }
+        Goal goal{QDate(2026, 12, 25), QDate(2026, 12, 22)};
+        DayPlan d = goal.plan(list, today);
+        // 10 queued + 2 read today over 3 days: 4 today, 2 of them still queued.
+        QCOMPARE(d.daysLeft, 3);
+        QCOMPARE(d.target, 4);
+        QCOMPARE(d.readToday, 2);
+        QCOMPARE(d.queuedToday, 2);
+        QCOMPARE(d.doneSinceStart, 3);
+        QCOMPARE(d.remaining, 10);
+
+        // Past the deadline everything left is due today.
+        d = goal.plan(list, QDate(2026, 12, 30));
+        QCOMPARE(d.daysLeft, 1);
+        QCOMPARE(d.queuedToday, 10);
+
+        // Reading ahead never shows a target below what was read.
+        list.queue.clear();
+        d = goal.plan(list, today);
+        QCOMPARE(d.target, 2);
+        QCOMPARE(d.queuedToday, 0);
+
+        QVERIFY(!Goal().isValid());
+        QCOMPARE(Goal().plan(list, today).target, 0);
+    }
+
+    void goalRoundTripsAndDrivesTheTodayList() {
+        QTemporaryDir dir;
+        const QString goalPath = dir.filePath("goal");
+        const Goal goal{QDate::currentDate().addDays(1), QDate::currentDate()};
+        QCOMPARE(goal.save(goalPath), QString());
+        const Goal loaded = Goal::load(goalPath);
+        QCOMPARE(loaded.deadline, goal.deadline);
+        QCOMPARE(loaded.start, goal.start);
+
+        qputenv("READLIST_GOAL", goalPath.toUtf8());
+        const QString note = dir.filePath("list.md");
+        write(note, "## Queue\n\n"
+                    "- [ ] [A](https://arxiv.org/abs/1111.11111)\n"
+                    "- [ ] [B](https://arxiv.org/abs/2222.22222)\n"
+                    "- [ ] [C](https://arxiv.org/abs/3333.33333)\n"
+                    "- [ ] [D](https://arxiv.org/abs/4444.44444)\n");
+        Backend backend(note, dir.filePath("cache"));
+        // 4 papers over 2 days: A and B today.
+        QCOMPARE(backend.plan()["active"].toBool(), true);
+        QCOMPARE(backend.plan()["target"].toInt(), 2);
+        QCOMPARE(backend.today().size(), 2);
+        QCOMPARE(backend.today()[1].toMap()["pos"].toInt(), 1);
+
+        backend.markRead("1111.11111");
+        QCOMPARE(backend.plan()["target"].toInt(), 2);
+        QCOMPARE(backend.plan()["readToday"].toInt(), 1);
+        QCOMPARE(backend.today().size(), 2);
+        QCOMPARE(backend.today()[0].toMap()["title"].toString(), QString("B"));
+        QCOMPARE(backend.today()[1].toMap()["doneToday"].toBool(), true);
+
+        QCOMPARE(Goal::clear(goalPath), QString());
+        backend.reload();
+        QCOMPARE(backend.plan()["active"].toBool(), false);
+        QVERIFY(backend.today().isEmpty());
+        qunsetenv("READLIST_GOAL");
     }
 };
 

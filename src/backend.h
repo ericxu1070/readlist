@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <functional>
 
+#include "goal.h"
 #include "library.h"
 #include "metadata.h"
 #include "paperlist.h"
@@ -18,6 +19,10 @@ class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList queue READ queue NOTIFY listChanged)
     Q_PROPERTY(QVariantList done READ done NOTIFY listChanged)
+    // With a goal set: today's unread papers, then those read today ("doneToday").
+    Q_PROPERTY(QVariantList today READ today NOTIFY listChanged)
+    // The goal's numbers for today; "active" is false without a goal.
+    Q_PROPERTY(QVariantMap plan READ plan NOTIFY listChanged)
     Q_PROPERTY(QString path READ path CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool statusIsError READ statusIsError NOTIFY statusChanged)
@@ -30,6 +35,8 @@ public:
 
     QVariantList queue() const { return m_queue; }
     QVariantList done() const { return m_done; }
+    QVariantList today() const { return m_today; }
+    QVariantMap plan() const { return m_plan; }
     QString path() const { return m_path; }
     QString status() const { return m_status; }
     bool statusIsError() const { return m_statusIsError; }
@@ -65,6 +72,7 @@ private:
     bool mutate(const std::function<QString(PaperList &)> &edit, const QString &done = {});
     void setStatus(const QString &text, bool error = false);
     void rebuild(const PaperList &list);
+    void buildToday(const PaperList &list);
     void onFetched(const PaperInfo &info);
     void onSaved(const QString &key, const QString &fileName, const QString &error);
     // Saves an edit that completes an earlier one (a fetched title, a saved
@@ -78,8 +86,9 @@ private:
     QSet<QString> m_downloading;
     QHash<QString, QString> m_pdfAbstracts; // saved PDF path -> its abstract
     QFileSystemWatcher m_watcher;
-    QTimer m_debounce, m_statusClear;
-    QVariantList m_queue, m_done;
+    QTimer m_debounce, m_statusClear, m_midnight;
+    QVariantList m_queue, m_done, m_today;
+    QVariantMap m_plan;
     QHash<QString, Paper> m_papers;
     QSet<QString> m_inFlight, m_failed;
     QHash<QString, QString> m_errors;

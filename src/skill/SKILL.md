@@ -20,6 +20,8 @@ readlist show <paper> --json                               # includes the abstra
 readlist read <paper>          readlist unread <paper>
 readlist move <paper> top|bottom|up|down|<position>
 readlist remove <paper>
+readlist goal 2027-01-04                                   # finish the queue by a date
+readlist goal --json                                       # today's share of the goal
 readlist path                                              # the note's location
 readlist download [<paper>...]                             # save PDFs not saved yet
 readlist add <link> --pdf <file>                           # keep a PDF the user already has

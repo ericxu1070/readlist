@@ -21,7 +21,14 @@ ApplicationWindow {
     Material.background: theme.background
     Material.roundedScale: theme.radius
 
-    property bool showDone: false
+    // "today" (with a goal set), "queue", or "read"; Tab cycles through them.
+    property string view: backend.plan.active ? "today" : "queue"
+    readonly property string shown: view === "today" && !backend.plan.active ? "queue" : view
+    readonly property bool showToday: shown === "today"
+    readonly property bool showDone: shown === "read"
+    readonly property var views: backend.plan.active ? ["today", "queue", "read"] : ["queue", "read"]
+    // Ticks the time-left bar.
+    property date now: new Date()
     property bool adding: false
     property bool searching: false
     property string query: ""
@@ -35,7 +42,7 @@ ApplicationWindow {
     // pos is the paper's place in the full list, so a filtered row keeps its number.
     readonly property var papers: {
         const words = query.toLowerCase().split(/\s+/).filter(w => w !== "")
-        return (showDone ? backend.done : backend.queue)
+        return (showToday ? backend.today : showDone ? backend.done : backend.queue)
             .map((p, i) => Object.assign({ pos: i }, p))
             .filter(p => words.every(w => (p.title + " " + p.subtitle).toLowerCase().includes(w)))
     }
@@ -106,8 +113,17 @@ ApplicationWindow {
         list.forceActiveFocus()
     }
 
-    function switchView() {
-        showDone = !showDone
+    // Whether the selected row is a paper already read (in Read, or done today).
+    readonly property bool selectedIsRead: showDone
+        || (showToday && list.currentIndex >= 0 && !!(papers[list.currentIndex] || {}).doneToday)
+
+    function switchView(step) {
+        const i = views.indexOf(shown)
+        setView(views[(i + step + views.length) % views.length])
+    }
+
+    function setView(name) {
+        view = name
         abstractOpen = false
         selectedKey = ""
         Qt.callLater(() => select(0))
@@ -121,6 +137,24 @@ ApplicationWindow {
     Component.onCompleted: {
         select(0)
         list.forceActiveFocus()
+    }
+
+    Timer {
+        interval: 30000
+        running: win.showToday
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: win.now = new Date()
+    }
+
+    function minutesLeftToday() {
+        const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+        return Math.max(0, Math.round((midnight - now) / 60000))
+    }
+
+    function duration(minutes) {
+        const h = Math.floor(minutes / 60), m = minutes % 60
+        return h === 0 ? qsTr("%1 min").arg(m) : m === 0 ? qsTr("%1 hr").arg(h) : qsTr("%1 hr %2 min").arg(h).arg(m)
     }
 
     Timer {
@@ -270,10 +304,10 @@ ApplicationWindow {
     }
 
     component Segment: Item {
-        property bool done
+        property string name
         property string label
         property int count
-        readonly property bool active: win.showDone === done
+        readonly property bool active: win.shown === name
         implicitWidth: segText.implicitWidth + 24
         implicitHeight: 24
         Row {
@@ -297,7 +331,43 @@ ApplicationWindow {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: if (!active) win.switchView()
+            onClicked: if (!active) win.setView(name)
+        }
+    }
+
+    // A labelled bar: what it measures, the fill, and its number.
+    component Meter: RowLayout {
+        property string label
+        property real value
+        property string detail
+        property color tone: pal.tint
+        Layout.fillWidth: true
+        spacing: 12
+        Txt {
+            role: "footnote"
+            text: label
+            color: pal.labelSecondary
+            Layout.preferredWidth: 80
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            height: 6
+            radius: 3
+            color: pal.fillPressed
+            Rectangle {
+                height: parent.height
+                radius: 3
+                // A zero still shows a sliver, so the bar never reads as missing.
+                width: Math.max(height, parent.width * Math.min(1, Math.max(0, value)))
+                color: tone
+            }
+        }
+        Txt {
+            role: "footnote"
+            text: detail
+            font.features: ({ "tnum": 1 })
+            horizontalAlignment: Text.AlignRight
+            Layout.preferredWidth: 168
         }
     }
 
@@ -310,7 +380,7 @@ ApplicationWindow {
             anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top; margins: 20; bottomMargin: 0 }
             spacing: 12
 
-            // Header: the two lists, switched with Tab.
+            // Header: the lists, switched with Tab.
             RowLayout {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 4
@@ -329,7 +399,7 @@ ApplicationWindow {
                     color: pal.fillPressed
 
                     Rectangle {
-                        readonly property Item seg: win.showDone ? readSeg : queueSeg
+                        readonly property Item seg: win.showToday ? todaySeg : win.showDone ? readSeg : queueSeg
                         x: 2 + seg.x
                         y: 2
                         width: seg.width
@@ -346,10 +416,50 @@ ApplicationWindow {
                         id: segments
                         x: 2
                         y: 2
-                        Segment { id: queueSeg; done: false; label: qsTr("Queue"); count: backend.queue.length }
-                        Segment { id: readSeg; done: true; label: qsTr("Read"); count: backend.done.length }
+                        Segment {
+                            id: todaySeg
+                            visible: backend.plan.active
+                            name: "today"
+                            label: qsTr("Today")
+                            count: backend.plan.queuedToday || 0
+                        }
+                        Segment { id: queueSeg; name: "queue"; label: qsTr("Queue"); count: backend.queue.length }
+                        Segment { id: readSeg; name: "read"; label: qsTr("Read"); count: backend.done.length }
                     }
                 }
+            }
+
+            // Today: time left before midnight, today's share, and the whole goal.
+            ColumnLayout {
+                visible: win.showToday && !win.adding && !win.searching
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 4
+                spacing: 8
+
+                readonly property int dayMinutes: win.minutesLeftToday()
+                readonly property var deadline: Date.fromLocaleString(Qt.locale(), backend.plan.deadline || "", "yyyy-MM-dd")
+                readonly property int goalTotal: (backend.plan.doneSinceStart || 0) + (backend.plan.remaining || 0)
+
+                Meter {
+                    label: qsTr("Time left")
+                    value: parent.dayMinutes / 1440
+                    tone: pal.labelSecondary
+                    detail: win.duration(parent.dayMinutes)
+                }
+                Meter {
+                    label: qsTr("Done today")
+                    value: backend.plan.target > 0 ? backend.plan.readToday / backend.plan.target : 1
+                    detail: qsTr("%1 of %2 read").arg(backend.plan.readToday || 0).arg(backend.plan.target || 0)
+                }
+                Meter {
+                    label: qsTr("By %1").arg(parent.deadline.toLocaleDateString(Qt.locale(), "MMM d"))
+                    value: parent.goalTotal > 0 ? backend.plan.doneSinceStart / parent.goalTotal : 1
+                    detail: qsTr("%1 of %2 read · %3").arg(backend.plan.doneSinceStart || 0).arg(parent.goalTotal)
+                            .arg(backend.plan.daysLeft === 1 ? qsTr("last day") : qsTr("%1 days left").arg(backend.plan.daysLeft))
+                }
+                Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; height: 1; color: pal.separator }
             }
 
             Field {
@@ -430,7 +540,7 @@ ApplicationWindow {
                             anchors.rightMargin: 12
                             spacing: 12
                             Txt {
-                                visible: !win.showDone
+                                visible: !win.showDone && !row.modelData.doneToday
                                 role: "footnote"
                                 text: (row.modelData.pos + 1).toLocaleString(Qt.locale(), 'f', 0)
                                 color: row.selected ? pal.label : pal.labelSecondary
@@ -439,7 +549,7 @@ ApplicationWindow {
                                 Layout.preferredWidth: 24
                             }
                             Item {
-                                visible: win.showDone
+                                visible: win.showDone || !!row.modelData.doneToday
                                 Layout.preferredWidth: 24
                                 Layout.preferredHeight: 16
                                 Icon {
@@ -455,6 +565,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     text: row.modelData.title
                                     font.weight: row.selected ? Font.DemiBold : Font.Normal
+                                    color: row.modelData.doneToday && !row.selected ? pal.labelSecondary : pal.label
                                 }
                                 Txt {
                                     Layout.fillWidth: true
@@ -501,11 +612,12 @@ ApplicationWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         role: "title3"
                         text: win.query !== "" ? qsTr("No matches")
-                              : win.showDone ? qsTr("Nothing read yet") : qsTr("Nothing queued")
+                              : win.showDone ? qsTr("Nothing read yet")
+                              : win.showToday ? qsTr("Nothing due today") : qsTr("Nothing queued")
                     }
                     Txt {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        visible: !win.showDone && win.query === ""
+                        visible: !win.showDone && !win.showToday && win.query === ""
                         role: "callout"
                         text: qsTr("Press A to add a paper.")
                         color: pal.labelSecondary
@@ -612,8 +724,11 @@ ApplicationWindow {
                 ? [[["Enter"], qsTr("open")], [["↑", "↓"], qsTr("next")],
                    [["PgUp", "PgDn"], qsTr("scroll")], [["Space", "Esc"], qsTr("back")]]
                 : win.papers.length === 0
-                ? (win.showDone ? [[["Tab"], qsTr("queue")]]
-                                : [[["A"], qsTr("add")], [["Tab"], qsTr("read")]])
+                ? (win.showDone || win.showToday ? [[["Tab"], qsTr("next list")]]
+                                : [[["A"], qsTr("add")], [["Tab"], qsTr("next list")]])
+                : win.showToday
+                  ? [[["Enter"], qsTr("open")], [["Space"], qsTr("abstract")],
+                     [["R"], win.selectedIsRead ? qsTr("not done") : qsTr("done")], [["Tab"], qsTr("next list")]]
                 : win.showDone
                   ? [[["Enter"], qsTr("open")], [["Space"], qsTr("abstract")],
                      [["U"], qsTr("unread")], [["S"], qsTr("search")], [["Tab"], qsTr("queue")]]
@@ -688,7 +803,7 @@ ApplicationWindow {
                             { label: qsTr("Add a paper (link from clipboard)"), chords: [["A"]] },
                             { label: qsTr("Remove"), chords: [["D"], ["Delete"]] },
                             { label: qsTr("Search titles and authors"), chords: [["S"], ["/"]] },
-                            { label: qsTr("Switch between Queue and Read"), chords: [["Tab"]] },
+                            { label: qsTr("Next list (Today, Queue, Read)"), chords: [["Tab"], ["Shift", "Tab"]] },
                             { label: qsTr("Undo"), chords: [["Ctrl", "Z"]] },
                             { label: qsTr("Redo"), chords: [["Ctrl", "Shift", "Z"]] },
                             { label: qsTr("Close"), chords: [["Esc"], ["Q"]] }
@@ -744,7 +859,7 @@ ApplicationWindow {
         // A tap moves the paper one place; holding past the timer sends it to
         // the end, and the auto-repeats in between are ignored.
         if (shift && (up || down) && !ctrl) {
-            if (showDone || selectedKey === "" || abstractOpen) return
+            if (showDone || showToday || selectedKey === "" || abstractOpen) return
             if (!event.isAutoRepeat) {
                 holdTarget = up ? "top" : "bottom"
                 backend.move(selectedKey, up ? "up" : "down")
@@ -764,11 +879,11 @@ ApplicationWindow {
 
         switch (key) {
         case Qt.Key_Home:
-            if (shift && !showDone && selectedKey !== "") backend.move(selectedKey, "top")
+            if (shift && shown === "queue" && selectedKey !== "") backend.move(selectedKey, "top")
             else select(0)
             return
         case Qt.Key_End:
-            if (shift && !showDone && selectedKey !== "") backend.move(selectedKey, "bottom")
+            if (shift && shown === "queue" && selectedKey !== "") backend.move(selectedKey, "bottom")
             else select(papers.length - 1)
             return
         case Qt.Key_PageDown: select(list.currentIndex + 8); return
@@ -783,7 +898,7 @@ ApplicationWindow {
             return
         case Qt.Key_Tab:
         case Qt.Key_Backtab:
-            switchView()
+            switchView(key === Qt.Key_Backtab || shift ? -1 : 1)
             return
         case Qt.Key_Escape:
             if (abstractOpen) abstractOpen = false
@@ -817,11 +932,11 @@ ApplicationWindow {
         case Qt.Key_R:
         case Qt.Key_X:
             if (selectedKey === "") return
-            if (showDone) backend.markUnread(selectedKey)
+            if (selectedIsRead) backend.markUnread(selectedKey)
             else backend.markRead(selectedKey)
             return
         case Qt.Key_U:
-            if (showDone && selectedKey !== "") backend.markUnread(selectedKey)
+            if (selectedIsRead && selectedKey !== "") backend.markUnread(selectedKey)
             return
         case Qt.Key_D:
         case Qt.Key_Delete:

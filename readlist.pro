@@ -7,6 +7,7 @@ TEMPLATE = app
 HEADERS += \
     src/backend.h \
     src/cli.h \
+    src/goal.h \
     src/library.h \
     src/metadata.h \
     src/paperlist.h \
@@ -17,6 +18,7 @@ SOURCES += \
     src/main.cpp \
     src/backend.cpp \
     src/cli.cpp \
+    src/goal.cpp \
     src/library.cpp \
     src/metadata.cpp \
     src/paperlist.cpp \
