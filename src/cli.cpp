@@ -1,5 +1,6 @@
 #include "cli.h"
 
+#include "goal.h"
 #include "library.h"
 #include "metadata.h"
 #include "paperlist.h"
@@ -44,6 +45,10 @@ Usage:
   readlist move <paper> up|down|top|bottom|<position>
   readlist remove <paper>...
   readlist open <paper>            open the saved PDF, else the link
+  readlist goal [<YYYY-MM-DD>|off] [--json]
+                                   set a date to finish the queue by, or show
+                                   today's share: the queue spread evenly over
+                                   the days left (missed papers roll over)
   readlist path                    print the list's file
   readlist skill install [--dir <skills dir>]
                                    install the agent skill (default ~/.claude/skills)
@@ -172,6 +177,65 @@ int Cli::run(const QStringList &argv) {
     }
     if (command == "path") {
         out() << path << Qt::endl;
+        return 0;
+    }
+
+    if (command == "goal") {
+        if (args.size() > 1)
+            return fail("goal takes a date (YYYY-MM-DD), off, or nothing");
+        const QString arg = args.value(0);
+        if (arg == "off") {
+            const QString error = Goal::clear();
+            if (!error.isEmpty())
+                return fail(error);
+            out() << "goal cleared" << Qt::endl;
+            return 0;
+        }
+        Goal goal = Goal::load();
+        if (!arg.isEmpty()) {
+            const QDate deadline = QDate::fromString(arg, Qt::ISODate);
+            if (!deadline.isValid())
+                return fail(QStringLiteral("%1 is not a date (YYYY-MM-DD)").arg(arg));
+            if (deadline < QDate::currentDate())
+                return fail(QStringLiteral("%1 has already passed").arg(arg));
+            // Progress counts from the day the goal was first set.
+            if (!goal.start.isValid())
+                goal.start = QDate::currentDate();
+            goal.deadline = deadline;
+            const QString error = goal.save();
+            if (!error.isEmpty())
+                return fail(error);
+        }
+        if (!goal.isValid())
+            return fail("no goal set (readlist goal <YYYY-MM-DD>)");
+        PaperList list;
+        const QString error = ListFile::load(path, list);
+        if (!error.isEmpty())
+            return fail(error);
+        const DayPlan d = goal.plan(list);
+        if (json) {
+            QJsonArray today;
+            for (int i = 0; i < d.queuedToday; ++i)
+                today << toJson(list.queue[i], i + 1, metadata.cached(list.queue[i].key()));
+            printJson(QJsonObject{{"deadline", goal.deadline.toString(Qt::ISODate)},
+                                  {"start", goal.start.toString(Qt::ISODate)},
+                                  {"days_left", d.daysLeft}, {"target", d.target},
+                                  {"read_today", d.readToday}, {"done_since_start", d.doneSinceStart},
+                                  {"remaining", d.remaining}, {"today", today}});
+            return 0;
+        }
+        out() << QStringLiteral("Finish by %1: %2 of %3 read, %4 days left.\n")
+                     .arg(goal.deadline.toString(Qt::ISODate))
+                     .arg(d.doneSinceStart)
+                     .arg(d.doneSinceStart + d.remaining)
+                     .arg(d.daysLeft)
+              << QStringLiteral("Today: %1 of %2 read.\n").arg(d.readToday).arg(d.target);
+        for (int i = 0; i < d.queuedToday; ++i) {
+            const Paper &p = list.queue[i];
+            out() << QString::number(i + 1).rightJustified(3) << "  " << (p.title.isEmpty() ? p.url : p.title)
+                  << "  [" << p.key() << "]\n";
+        }
+        out().flush();
         return 0;
     }
 

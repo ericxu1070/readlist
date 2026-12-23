@@ -9,6 +9,7 @@ Full key table, CLI, and list format are in README.md.
 - `src/cli.cpp`: CLI subcommands and the usage text.
 - `src/Main.qml`: the whole UI, including key handling (`handleKey`).
 - `src/paperlist.cpp`: parses and saves the list note (`ListFile`).
+- `src/goal.cpp`: the finish-by goal and today's share of the queue (`Goal::plan`).
 - `src/backend.cpp`, `src/library.cpp`, `src/metadata.cpp`: app state, saved PDFs, arXiv metadata cache.
 - `src/theme.cpp`, `src/translator.cpp`, `src/i18n/`: Omarchy theme colors and translations.
 - `src/skill/SKILL.md`: the agent skill that `readlist skill install` copies.
@@ -37,6 +38,7 @@ and unrecognised lines must round-trip unchanged.
 - `$READLIST_FILE`, `$READLIST_PAPERS`: override those two.
 - Default list `~/.local/share/readlist/Reading List.md`; papers in `~/.local/share/readlist/papers`.
 - Metadata cache `~/.cache/readlist/`.
+- `~/.config/readlist/goal` (or `$READLIST_GOAL`): `deadline` and `start` dates for the Today tab (`src/goal.cpp`).
 - `READLIST_NO_DOWNLOAD`: set to skip the app's automatic PDF downloads only (`src/backend.cpp`; tests set it). `readlist add --no-pdf` skips the CLI download.
 
 ## Do not
